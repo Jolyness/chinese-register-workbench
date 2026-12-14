@@ -1,0 +1,221 @@
+# -*- coding: utf-8 -*-
+"""中文语体工作台 — 稿纸式对照界面。"""
+
+from __future__ import annotations
+
+import html
+import os
+
+import streamlit as st
+from dotenv import load_dotenv
+
+from register import convert, diagnose, polish_with_deepseek, readability
+
+load_dotenv()
+
+st.set_page_config(
+    page_title="中文语体工作台",
+    page_icon="✎",
+    layout="centered",
+    initial_sidebar_state="collapsed",
+)
+
+st.markdown(
+    """
+<style>
+  [data-testid="stSidebar"] { display: none; }
+  header[data-testid="stHeader"] { background: transparent; }
+  .stApp {
+    background:
+      radial-gradient(900px 420px at 10% -10%, rgba(232,165,75,0.16), transparent 55%),
+      #14110e;
+    color: #f4efe6;
+  }
+  .block-container { max-width: 920px; padding-top: 1.6rem; padding-bottom: 3rem; }
+  h1, h2, h3, p, label, span { color: #f4efe6; }
+  .mast {
+    border-bottom: 1px solid rgba(244,239,230,0.18);
+    padding-bottom: 0.9rem;
+    margin-bottom: 1.1rem;
+  }
+  .kicker {
+    letter-spacing: 0.22em;
+    font-size: 0.72rem;
+    color: #e8a54b;
+    margin: 0 0 0.35rem 0;
+  }
+  .mast h1 {
+    font-family: "Palatino Linotype", Palatino, "Songti SC", SimSun, serif;
+    font-weight: 600;
+    font-size: 2.35rem;
+    letter-spacing: 0.04em;
+    margin: 0;
+    color: #f7f1e6 !important;
+  }
+  .lede { color: #cbbba6; margin: 0.45rem 0 0 0; line-height: 1.6; }
+  div[data-testid="stRadio"] { margin-top: 0.2rem; }
+  div[data-testid="stRadio"] label,
+  div[data-testid="stRadio"] p { color: #f4efe6 !important; }
+  textarea {
+    background: #f6f0e4 !important;
+    color: #241c14 !important;
+    border-radius: 2px !important;
+    border: 1px solid #e0d3bf !important;
+    font-family: "Songti SC", SimSun, "Noto Serif SC", serif !important;
+    font-size: 1.05rem !important;
+    line-height: 1.75 !important;
+  }
+  .stButton > button {
+    background: #e8a54b;
+    color: #1a140e;
+    border: none;
+    border-radius: 2px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    width: 100%;
+    padding: 0.7rem 1rem;
+  }
+  .stButton > button:hover { background: #f0b65f; color: #1a140e; }
+  .strip {
+    display: flex;
+    gap: 0;
+    border: 1px solid rgba(244,239,230,0.16);
+    margin: 0.4rem 0 1rem 0;
+  }
+  .cell { flex: 1; padding: 0.75rem 0.9rem; border-right: 1px solid rgba(244,239,230,0.16); }
+  .cell:last-child { border-right: none; }
+  .cell b { display: block; font-size: 0.72rem; letter-spacing: 0.08em; color: #cbbba6; font-weight: 500; }
+  .cell span { font-family: "Palatino Linotype", Palatino, SimSun, serif; font-size: 1.35rem; }
+  .desk { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 0.4rem 0 1rem 0; }
+  .sheet {
+    background: #f6f0e4;
+    color: #241c14;
+    min-height: 180px;
+    padding: 1rem 1.05rem 1.15rem;
+  }
+  .sheet.ink { background: #211c17; color: #f6f0e4; border: 1px solid rgba(232,165,75,0.45); }
+  .sheet .tag { font-size: 0.72rem; letter-spacing: 0.16em; margin: 0 0 0.6rem 0; color: #8a7358; }
+  .sheet.ink .tag { color: #e8a54b; }
+  .sheet .copy { margin: 0; line-height: 1.85; font-family: "Songti SC", SimSun, serif; font-size: 1.02rem; color: #241c14; }
+  .sheet.ink .copy { color: #f6f0e4; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0.2rem 0 0.8rem 0; }
+  .chip {
+    border: 1px solid rgba(244,239,230,0.28);
+    padding: 0.15rem 0.5rem;
+    font-size: 0.85rem;
+    color: #f4efe6;
+  }
+  .swap {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 10px;
+    align-items: baseline;
+    padding: 0.45rem 0;
+    border-bottom: 1px solid rgba(244,239,230,0.12);
+    font-family: "Songti SC", SimSun, serif;
+  }
+  .swap i { color: #e8a54b; font-style: normal; }
+  .note { color: #cbbba6; font-size: 0.92rem; }
+  @media (max-width: 720px) {
+    .desk, .strip { display: block; }
+    .cell { border-right: none; border-bottom: 1px solid rgba(244,239,230,0.16); }
+  }
+</style>
+""",
+    unsafe_allow_html=True,
+)
+
+DEMO = (
+    "我觉得这个事儿挺麻烦的，然后咱们得赶紧搞定，不然老师会不高兴啊。"
+    "因为时间真的超级紧，所以大家好好准备一下吧。"
+)
+
+
+def chips(words: list[str]) -> str:
+    if not words:
+        return '<span class="note">无</span>'
+    return "".join(f'<span class="chip">{html.escape(w)}</span>' for w in words)
+
+
+st.markdown(
+    """
+<div class="mast">
+  <p class="kicker">REGISTER DESK</p>
+  <h1>中文语体工作台</h1>
+  <p class="lede">把一段话从口语改到书面或学术。左边是原稿，右边是改稿，下面列出每一处替换。</p>
+</div>
+""",
+    unsafe_allow_html=True,
+)
+
+target = st.radio("改成哪种语体", ["书面", "学术", "口语"], horizontal=True)
+text = st.text_area("原稿", value=DEMO, height=150, label_visibility="collapsed")
+run = st.button("生成改稿")
+
+with st.expander("可选：DeepSeek 再润一版"):
+    use_ai = st.checkbox("启用 AI 精修", value=False)
+    api_key = st.text_input(
+        "API Key",
+        value=os.getenv("DEEPSEEK_API_KEY", ""),
+        type="password",
+    )
+
+if not run:
+    st.markdown(
+        '<p class="note">上面这段是口语例子。选好语体后点「生成改稿」。</p>',
+        unsafe_allow_html=True,
+    )
+elif not text.strip():
+    st.warning("先写一点文字。")
+else:
+    diag = diagnose(text)
+    read = readability(text)
+    result = convert(text, target)
+    after = diagnose(result["改写"])
+
+    st.markdown(
+        f"""
+<div class="strip">
+  <div class="cell"><b>现在更像</b><span>{html.escape(diag["倾向"])}</span></div>
+  <div class="cell"><b>改完更像</b><span>{html.escape(after["倾向"])}</span></div>
+  <div class="cell"><b>难度</b><span>{html.escape(str(read["难度"]))}</span></div>
+  <div class="cell"><b>平均句长</b><span>{read["平均句长"]}</span></div>
+</div>
+<p class="kicker">口语标记</p>
+<div class="chips">{chips(diag["口语标记"])}</div>
+<p class="kicker">书面 / 学术标记</p>
+<div class="chips">{chips(diag["书面标记"] + diag["学术标记"])}</div>
+<div class="desk">
+  <section class="sheet">
+    <p class="tag">原稿</p>
+    <p class="copy">{html.escape(result["原文"])}</p>
+  </section>
+  <section class="sheet ink">
+    <p class="tag">改稿 · {html.escape(target)}</p>
+    <p class="copy">{html.escape(result["改写"])}</p>
+  </section>
+</div>
+<p class="note">句长 {read["平均句长"]} 字 · 词数 {read["词数"]} · 词汇多样性 {read["词汇多样性"]} · 虚词比例 {read["虚词比例"]}</p>
+""",
+        unsafe_allow_html=True,
+    )
+
+    st.markdown('<p class="kicker">替换</p>', unsafe_allow_html=True)
+    if result["替换"]:
+        rows = []
+        for src, dst in result["替换"]:
+            rows.append(
+                "<div class='swap'>"
+                f"<span>{html.escape(src)}</span><i>→</i><span>{html.escape(str(dst))}</span>"
+                "</div>"
+            )
+        st.markdown("".join(rows), unsafe_allow_html=True)
+    else:
+        st.markdown('<p class="note">没有可替换的片段，原文已经接近目标语体。</p>', unsafe_allow_html=True)
+
+    if use_ai:
+        st.markdown('<p class="kicker">AI 精修</p>', unsafe_allow_html=True)
+        st.markdown(
+            f'<section class="sheet ink"><p class="copy">{html.escape(polish_with_deepseek(text, target, api_key or None))}</p></section>',
+            unsafe_allow_html=True,
+        )
