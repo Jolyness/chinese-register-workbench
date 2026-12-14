@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""中文语体诊断、可读性与口语/书面/学术互转。"""
+"""English register: informal / formal / academic diagnosis, readability, and rewrite."""
 
 from __future__ import annotations
 
@@ -7,94 +7,131 @@ import os
 import re
 from typing import Any
 
-import jieba
+WORD_RE = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
+SENT_RE = re.compile(r"[.!?]+")
 
-# 诊断用标记（越靠前越像该语体）
-SPOKEN = [
-    "啊", "呀", "呢", "吧", "嘛", "啦", "呗", "嗯", "这个", "那个", "然后",
-    "就是", "觉得", "挺", "超级", "好好", "咋", "啥", "咱们", "搞定", "事儿",
-    "真的", "赶紧", "一下子", "有点", "特别", "好吧", "对吧", "反正",
+INFORMAL = [
+    "gonna", "wanna", "gotta", "kinda", "sorta", "yeah", "yep", "nope",
+    "okay", "ok", "stuff", "kids", "a lot of", "lots of", "i think",
+    "you know", "sort of", "pretty", "super", "really", "cool", "awesome",
+    "hey", "like",
 ]
-WRITTEN = [
-    "因此", "然而", "此外", "从而", "以及", "对于", "关于", "通过", "进行",
-    "予以", "具有", "较为", "显著", "同时", "并且", "由于", "故而", "据此",
+FORMAL = [
+    "therefore", "however", "moreover", "furthermore", "in addition",
+    "nevertheless", "consequently", "regarding", "thus", "hence",
+    "whereas", "it appears", "a large number of",
 ]
 ACADEMIC = [
-    "本研究", "本文", "结果表明", "笔者认为", "综上所述", "假设", "样本",
-    "显著性", "框架", "机制", "维度", "由此可见", "探讨", "分析表明",
-    "在一定程度上", "具有重要意义",
+    "this study", "this paper", "the present paper", "the results indicate",
+    "it is argued", "this paper argues", "hypothesis", "literature",
+    "in conclusion", "to some extent", "framework", "findings",
+    "the analysis suggests", "empirical",
 ]
 
-# 长词优先替换
-TO_WRITTEN = [
-    ("时间真的超级紧", "时间较为紧迫"),
-    ("老师会不高兴", "可能引起教师的负面评价"),
-    ("这个事儿挺麻烦的", "该事项较为复杂"),
-    ("咱们得赶紧搞定", "我们需要及时完成"),
-    ("大家好好准备一下", "各方应充分准备"),
-    ("我觉得", "笔者认为"),
-    ("咱们", "我们"),
-    ("搞定", "完成"),
-    ("事儿", "事项"),
-    ("啥", "什么"),
-    ("咋", "如何"),
-    ("超级", "极为"),
-    ("挺", "较为"),
-    ("赶紧", "及时"),
-    ("真的", "确实"),
-    ("然后", "随后"),
-    ("但是", "然而"),
-    ("所以", "因此"),
-    ("因为", "由于"),
-    ("另外", "此外"),
-    ("有点", "略有"),
-    ("特别", "尤为"),
-    ("好好", "充分"),
-    ("一下子", "迅速"),
-    ("不然", "否则"),
-    ("反正", "总之"),
-    ("这个", "该"),
-    ("那个", "上述"),
+# Longer phrases first so they are not broken by shorter substitutions.
+TO_FORMAL = [
+    ("a lot of stuff", "a great deal of material"),
+    ("lots of stuff", "a great deal of material"),
+    ("we've gotta finish", "we need to complete"),
+    ("gotta finish", "need to complete"),
+    ("get it done", "complete the task"),
+    ("kinda hard", "rather difficult"),
+    ("sorta hard", "rather difficult"),
+    ("super tight", "extremely limited"),
+    ("will be upset", "will be dissatisfied"),
+    ("a lot of", "a large number of"),
+    ("lots of", "many"),
+    ("gonna", "going to"),
+    ("wanna", "want to"),
+    ("gotta", "have to"),
+    ("kinda", "rather"),
+    ("sorta", "rather"),
+    ("I think", "it appears"),
+    ("you know", ""),
+    ("yeah", "yes"),
+    ("yep", "yes"),
+    ("awesome", "impressive"),
+    ("cool", "satisfactory"),
+    ("super", "extremely"),
+    ("really", "certainly"),
+    ("kids", "children"),
+    ("stuff", "material"),
+    ("okay?", "."),
+    ("okay", ""),
+    ("hey,", ""),
+    ("hey", ""),
 ]
 
-TO_SPOKEN = [
-    ("在一定程度上", "有点"),
-    ("具有重要意义", "挺重要的"),
-    ("综上所述", "总的来说"),
-    ("由此可见", "所以"),
-    ("笔者认为", "我觉得"),
-    ("本研究", "我们这个研究"),
-    ("本文", "这篇文章"),
-    ("结果表明", "结果就是"),
-    ("分析表明", "看下来就是"),
-    ("较为", "挺"),
-    ("极为", "超级"),
-    ("因此", "所以"),
-    ("然而", "但是"),
-    ("此外", "另外"),
-    ("由于", "因为"),
-    ("随后", "然后"),
-    ("据此", "所以"),
-    ("具有", "有"),
-    ("进行", "做"),
-    ("予以", "给"),
-    ("显著", "特别明显"),
-    ("探讨", "聊聊"),
-    ("机制", "背后的原因"),
-    ("我们需要及时完成", "咱们得赶紧搞定"),
-    ("各方应充分准备", "大家好好准备一下吧"),
+TO_INFORMAL = [
+    ("the present paper discusses the following point:", "so,"),
+    ("in conclusion, the wording above has been adjusted toward academic prose.", ""),
+    ("this paper argues that", "I think"),
+    ("it appears", "I think"),
+    ("a large number of", "a lot of"),
+    ("a great deal of material", "a lot of stuff"),
+    ("need to complete", "gotta finish"),
+    ("complete the task", "get it done"),
+    ("rather difficult", "kinda hard"),
+    ("extremely limited", "super tight"),
+    ("will be dissatisfied", "will be upset"),
+    ("going to", "gonna"),
+    ("want to", "wanna"),
+    ("have to", "gotta"),
+    ("children", "kids"),
+    ("material", "stuff"),
+    ("therefore", "so"),
+    ("however", "but"),
+    ("moreover", "also"),
+    ("furthermore", "also"),
+    ("in addition", "also"),
+    ("nevertheless", "but"),
+    ("consequently", "so"),
+    ("thus", "so"),
+    ("extremely", "super"),
+    ("certainly", "really"),
+    ("impressive", "awesome"),
+    ("satisfactory", "cool"),
+    ("difficult", "hard"),
 ]
 
 TO_ACADEMIC = [
-    ("笔者认为", "本文认为"),
-    ("因此", "由此可见"),
-    ("随后", "进而"),
-    ("此外", "与此同时"),
-    ("该事项较为复杂", "该事项在操作层面存在一定复杂性"),
-    ("我们需要及时完成", "有必要在既定时限内完成相应任务"),
-    ("时间较为紧迫", "时间约束较为显著"),
-    ("各方应充分准备", "相关主体应做好充分准备"),
-    ("可能引起教师的负面评价", "或对教学评价产生不利影响"),
+    ("it appears", "this paper argues that"),
+    ("therefore", "thus"),
+    ("also", "furthermore"),
+    ("because", "since"),
+    ("show", "demonstrate"),
+    ("important", "significant"),
+    ("about", "concerning"),
+    ("difficult", "challenging"),
+    ("a large number of", "a substantial amount of"),
+]
+
+CONTRACTIONS = [
+    (r"\bcan't\b", "cannot"),
+    (r"\bwon't\b", "will not"),
+    (r"\bdon't\b", "do not"),
+    (r"\bdoesn't\b", "does not"),
+    (r"\bdidn't\b", "did not"),
+    (r"\bisn't\b", "is not"),
+    (r"\baren't\b", "are not"),
+    (r"\bwasn't\b", "was not"),
+    (r"\bweren't\b", "were not"),
+    (r"\bhaven't\b", "have not"),
+    (r"\bhasn't\b", "has not"),
+    (r"\bhadn't\b", "had not"),
+    (r"\bI'm\b", "I am"),
+    (r"\bit's\b", "it is"),
+    (r"\bthat's\b", "that is"),
+    (r"\bthere's\b", "there is"),
+    (r"\bwe're\b", "we are"),
+    (r"\bthey're\b", "they are"),
+    (r"\byou're\b", "you are"),
+    (r"\blet's\b", "let us"),
+    (r"\bwe've\b", "we have"),
+    (r"\bI've\b", "I have"),
+    (r"\bI'd\b", "I would"),
+    (r"\bwe'll\b", "we will"),
+    (r"\bI'll\b", "I will"),
 ]
 
 
@@ -103,146 +140,182 @@ def clean(text: str) -> str:
 
 
 def split_sentences(text: str) -> list[str]:
-    parts = re.split(r"(?<=[。！？!?；;])", text)
+    parts = re.split(r"(?<=[.!?])\s+", text.strip())
     return [p.strip() for p in parts if p.strip()]
 
 
 def tokenize(text: str) -> list[str]:
-    return [w for w in jieba.lcut(clean(text)) if w.strip()]
+    return [w for w in WORD_RE.findall(clean(text))]
+
+
+def _syllables(word: str) -> int:
+    w = re.sub(r"[^a-z]", "", word.lower())
+    if not w:
+        return 1
+    groups = re.findall(r"[aeiouy]+", w)
+    count = max(1, len(groups))
+    if w.endswith("e") and count > 1 and not w.endswith("le"):
+        count -= 1
+    return count
 
 
 def _hits(text: str, markers: list[str]) -> list[str]:
+    lowered = text.lower()
     found = []
-    for m in markers:
-        if m in text:
-            found.append(m)
+    for marker in markers:
+        if re.search(rf"(?<![a-z]){re.escape(marker)}(?![a-z])", lowered):
+            found.append(marker)
     return found
 
 
 def diagnose(text: str) -> dict[str, Any]:
     text = clean(text)
-    spoken = _hits(text, SPOKEN)
-    written = _hits(text, WRITTEN)
+    informal = _hits(text, INFORMAL)
+    formal = _hits(text, FORMAL)
     academic = _hits(text, ACADEMIC)
     scores = {
-        "口语": len(spoken),
-        "书面": len(written),
-        "学术": len(academic),
+        "Informal": len(informal),
+        "Formal": len(formal),
+        "Academic": len(academic),
     }
-    # 没有任何标记时按句长粗判
     if sum(scores.values()) == 0:
-        sents = split_sentences(text) or [text]
-        avg = sum(len(s) for s in sents) / len(sents)
-        label = "书面" if avg >= 28 else "口语"
+        sentences = split_sentences(text) or [text]
+        words = tokenize(text)
+        avg = len(words) / max(len(sentences), 1)
+        label = "Formal" if avg >= 18 else "Informal"
     else:
         label = max(scores, key=scores.get)
         if (
-            scores["学术"] >= 2
-            and scores["学术"] + 1 >= scores["书面"]
-            and scores["学术"] >= scores["口语"]
+            scores["Academic"] >= 2
+            and scores["Academic"] + 1 >= scores["Formal"]
+            and scores["Academic"] >= scores["Informal"]
         ):
-            label = "学术"
+            label = "Academic"
     return {
-        "倾向": label,
-        "口语标记": spoken,
-        "书面标记": written,
-        "学术标记": academic,
-        "计数": scores,
+        "label": label,
+        "informal": informal,
+        "formal": formal,
+        "academic": academic,
+        "counts": scores,
     }
 
 
 def readability(text: str) -> dict[str, Any]:
     text = clean(text)
     words = tokenize(text)
-    sents = split_sentences(text) or ([text] if text else [])
-    n_sent = max(len(sents), 1)
+    sentences = split_sentences(text) or ([text] if text else [])
+    n_sent = max(len(sentences), 1)
     n_word = max(len(words), 1)
-    avg_sent = round(sum(len(re.sub(r"\s", "", s)) for s in sents) / n_sent, 1)
-    ttr = round(len(set(words)) / n_word, 3)
-    functionish = {"的", "了", "在", "是", "和", "就", "也", "都", "而", "及", "与", "或", "把", "被"}
-    func_ratio = round(sum(1 for w in words if w in functionish) / n_word, 3)
-    if avg_sent >= 40:
-        level = "偏难"
-    elif avg_sent <= 16:
-        level = "偏易"
+    avg_sent = round(len(words) / n_sent, 1)
+    ttr = round(len({w.lower() for w in words}) / n_word, 3)
+    functionish = {
+        "the", "a", "an", "of", "to", "in", "on", "for", "and", "or", "but",
+        "is", "are", "was", "were", "be", "with", "as", "by", "at", "from",
+    }
+    func_ratio = round(sum(1 for w in words if w.lower() in functionish) / n_word, 3)
+    syllables = sum(_syllables(w) for w in words)
+    flesch = 206.835 - 1.015 * (n_word / n_sent) - 84.6 * (syllables / n_word)
+    flesch = round(flesch, 1)
+    if flesch >= 60:
+        level = "Easy"
+    elif flesch >= 30:
+        level = "Moderate"
     else:
-        level = "适中"
+        level = "Hard"
     return {
-        "句子数": len(sents),
-        "词数": len(words),
-        "平均句长": avg_sent,
-        "词汇多样性": ttr,
-        "虚词比例": func_ratio,
-        "难度": level,
+        "sentences": len(sentences),
+        "words": len(words),
+        "avg_sentence_length": avg_sent,
+        "ttr": ttr,
+        "function_ratio": func_ratio,
+        "flesch": flesch,
+        "level": level,
     }
 
 
 def _apply_pairs(text: str, pairs: list[tuple[str, str]]) -> tuple[str, list[tuple[str, str]]]:
     changes: list[tuple[str, str]] = []
     for src, dst in pairs:
-        if src in text and src != dst:
-            count = text.count(src)
-            text = text.replace(src, dst)
-            changes.append((src, dst if count == 1 else f"{dst} ×{count}"))
+        pattern = re.compile(re.escape(src), re.IGNORECASE)
+        matches = list(pattern.finditer(text))
+        if not matches or src.lower() == dst.lower():
+            continue
+        text = pattern.sub(dst, text)
+        shown = dst if dst else "（删除）"
+        if len(matches) > 1:
+            shown = f"{shown} ×{len(matches)}"
+        changes.append((matches[0].group(0), shown))
     return text, changes
 
 
-def _strip_particles(text: str) -> tuple[str, int]:
-    new, n = re.subn(r"(?<=[\u4e00-\u9fff])[啊呀呢吧嘛啦呗](?=[，。！？、\s]|$)", "", text)
-    return new, n
+def _expand_contractions(text: str) -> tuple[str, list[tuple[str, str]]]:
+    changes: list[tuple[str, str]] = []
+    for pattern, repl in CONTRACTIONS:
+        regex = re.compile(pattern, re.IGNORECASE)
+        found = list(regex.finditer(text))
+        if not found:
+            continue
+        text = regex.sub(repl, text)
+        shown = repl if len(found) == 1 else f"{repl} ×{len(found)}"
+        changes.append((found[0].group(0), shown))
+    return text, changes
+
+
+def _tidy(text: str) -> str:
+    text = re.sub(r"\s+", " ", text)
+    text = re.sub(r"\s+([,.!?;:])", r"\1", text)
+    text = re.sub(r"([.!?]){2,}", r"\1", text)
+    text = re.sub(r",\s*,", ",", text)
+    text = re.sub(r",\s*([.!?])", r"\1", text)
+    text = re.sub(r"^[\s,;:]+", "", text)
+    text = re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), text)
+    return text.strip()
 
 
 def convert(text: str, target: str) -> dict[str, Any]:
-    """target: 口语 / 书面 / 学术"""
+    """target: Informal / Formal / Academic"""
     original = clean(text)
     out = original
     changes: list[tuple[str, str]] = []
 
-    if target == "书面":
-        out, changes = _apply_pairs(out, TO_WRITTEN)
-        out, n = _strip_particles(out)
-        if n:
-            changes.append(("句末语气词", f"删除 {n} 处"))
-    elif target == "口语":
-        out, changes = _apply_pairs(out, TO_SPOKEN)
-        if out and not re.search(r"[啊呢吧呀]$", out.rstrip("。！？")):
-            # 轻量口语收尾：仅当原文偏书面且尚无语气词
-            if diagnose(original)["倾向"] != "口语" and not out.endswith(("吧。", "啊。", "呢。")):
-                if out.endswith("。"):
-                    out = out[:-1] + "吧。"
-                    changes.append(("句末", "补上语气词「吧」"))
-    elif target == "学术":
-        out, base_changes = _apply_pairs(out, TO_WRITTEN)
-        out, n = _strip_particles(out)
+    if target == "Formal":
+        out, changes = _apply_pairs(out, TO_FORMAL)
+        out, extra = _expand_contractions(out)
+        changes.extend(extra)
+    elif target == "Informal":
+        out, changes = _apply_pairs(out, TO_INFORMAL)
+        if out and not re.search(r"[.!?]$", out):
+            out += "."
+    elif target == "Academic":
+        out, base_changes = _apply_pairs(out, TO_FORMAL)
+        out, extra = _expand_contractions(out)
         out, ac_changes = _apply_pairs(out, TO_ACADEMIC)
-        changes = base_changes + ac_changes
-        if n:
-            changes.append(("句末语气词", f"删除 {n} 处"))
-        if not out.startswith(("本文", "本研究")):
-            out = "本文所讨论的内容如下：" + out
-            changes.insert(0, ("语篇框架", "补上学术起句"))
-        if "综上所述" not in out and "由此可见" not in out:
-            if not out.endswith("。"):
-                out += "。"
-            out += "综上所述，上述表述体现了语体由口语向学术书面语的调整。"
-            changes.append(("收束", "补上「综上所述」"))
+        changes = base_changes + extra + ac_changes
+        out = out.strip()
+        if not re.match(r"^(this paper|the present)", out.lower()):
+            out = "The present paper discusses the following point: " + out[:1].lower() + out[1:]
+            changes.insert(0, ("开头", "加上学术开头"))
+        if "in conclusion" not in out.lower():
+            if not out.endswith("."):
+                out += "."
+            out += " In conclusion, the wording above has been adjusted toward academic prose."
+            changes.append(("结尾", "加上结论句"))
     else:
-        raise ValueError(f"未知目标语体：{target}")
+        raise ValueError(f"Unknown target register: {target}")
 
-    out = re.sub(r"，{2,}", "，", out)
-    out = re.sub(r"。{2,}", "。", out)
+    out = _tidy(out)
     return {
-        "原文": original,
-        "改写": out,
-        "替换": changes,
-        "目标": target,
+        "source": original,
+        "rewritten": out,
+        "changes": changes,
+        "target": target,
     }
 
 
 def polish_with_deepseek(text: str, target: str, api_key: str | None = None) -> str:
     key = (api_key or os.getenv("DEEPSEEK_API_KEY", "")).strip()
     if not key:
-        return "未配置 DEEPSEEK_API_KEY，已跳过 AI 精修。规则改写结果仍可直接使用。"
+        return "未配置 DEEPSEEK_API_KEY，已跳过 AI 润色。上面的规则改写仍然可用。"
     try:
         from openai import OpenAI
 
@@ -254,8 +327,8 @@ def polish_with_deepseek(text: str, target: str, api_key: str | None = None) -> 
                 {
                     "role": "system",
                     "content": (
-                        f"你是汉语语体专家。请把用户文本改写成「{target}」语体，"
-                        "保留原意，不要加解释，只输出改写后的正文。"
+                        f"You are a specialist in English register. Rewrite the user's text "
+                        f"into {target} English. Keep the meaning. Do not explain. Output only the rewritten text."
                     ),
                 },
                 {"role": "user", "content": text[:4000]},
@@ -263,4 +336,4 @@ def polish_with_deepseek(text: str, target: str, api_key: str | None = None) -> 
         )
         return resp.choices[0].message.content or ""
     except Exception as e:  # noqa: BLE001
-        return f"AI 精修失败：{e}"
+        return f"AI 润色失败：{e}"

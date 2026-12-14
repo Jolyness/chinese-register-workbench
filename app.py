@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""中文语体工作台 — 稿纸式对照界面。"""
+"""英语语体工作台 — 左右对照改写。"""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from register import convert, diagnose, polish_with_deepseek, readability
 load_dotenv()
 
 st.set_page_config(
-    page_title="中文语体工作台",
+    page_title="英语语体工作台",
     page_icon="✎",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -146,9 +146,21 @@ st.markdown(
 )
 
 DEMO = (
-    "我觉得这个事儿挺麻烦的，然后咱们得赶紧搞定，不然老师会不高兴啊。"
-    "因为时间真的超级紧，所以大家好好准备一下吧。"
+    "Hey, I think this assignment is kinda hard, and we've gotta finish it soon "
+    "or the teacher will be upset. The time is super tight, so let's just get it done, okay? "
+    "There's a lot of stuff to read."
 )
+
+
+LABEL_ZH = {
+    "Informal": "口语",
+    "Formal": "书面",
+    "Academic": "学术",
+    "Easy": "容易",
+    "Moderate": "中等",
+    "Hard": "较难",
+}
+TARGET_CODE = {"书面": "Formal", "学术": "Academic", "口语": "Informal"}
 
 
 def chips(words: list[str]) -> str:
@@ -160,29 +172,30 @@ def chips(words: list[str]) -> str:
 st.markdown(
     """
 <div class="mast">
-  <p class="kicker">REGISTER DESK</p>
-  <h1>中文语体工作台</h1>
-  <p class="lede">把一段话从口语改到书面或学术。左边是原稿，右边是改稿，下面列出每一处替换。</p>
+  <p class="kicker">英语语体</p>
+  <h1>英语语体工作台</h1>
+  <p class="lede">把一段英语从口语改到书面或学术。左边是原稿，右边是改稿，下面列出每一处替换。</p>
 </div>
 """,
     unsafe_allow_html=True,
 )
 
-target = st.radio("改成哪种语体", ["书面", "学术", "口语"], horizontal=True)
+target_label = st.radio("改成哪种语体", ["书面", "学术", "口语"], horizontal=True)
+target = TARGET_CODE[target_label]
 text = st.text_area("原稿", value=DEMO, height=150, label_visibility="collapsed")
 run = st.button("生成改稿")
 
 with st.expander("可选：DeepSeek 再润一版"):
     use_ai = st.checkbox("启用 AI 精修", value=False)
     api_key = st.text_input(
-        "API Key",
+        "API 密钥",
         value=os.getenv("DEEPSEEK_API_KEY", ""),
         type="password",
     )
 
 if not run:
     st.markdown(
-        '<p class="note">上面这段是口语例子。选好语体后点「生成改稿」。</p>',
+        '<p class="note">上面这段是英语口语例子。选好语体后点「生成改稿」。</p>',
         unsafe_allow_html=True,
     )
 elif not text.strip():
@@ -191,39 +204,39 @@ else:
     diag = diagnose(text)
     read = readability(text)
     result = convert(text, target)
-    after = diagnose(result["改写"])
+    after = diagnose(result["rewritten"])
 
     st.markdown(
         f"""
 <div class="strip">
-  <div class="cell"><b>现在更像</b><span>{html.escape(diag["倾向"])}</span></div>
-  <div class="cell"><b>改完更像</b><span>{html.escape(after["倾向"])}</span></div>
-  <div class="cell"><b>难度</b><span>{html.escape(str(read["难度"]))}</span></div>
-  <div class="cell"><b>平均句长</b><span>{read["平均句长"]}</span></div>
+  <div class="cell"><b>现在更像</b><span>{html.escape(LABEL_ZH.get(diag["label"], diag["label"]))}</span></div>
+  <div class="cell"><b>改完更像</b><span>{html.escape(LABEL_ZH.get(after["label"], after["label"]))}</span></div>
+  <div class="cell"><b>难度</b><span>{html.escape(LABEL_ZH.get(str(read["level"]), str(read["level"])))}</span></div>
+  <div class="cell"><b>平均句长</b><span>{read["avg_sentence_length"]}</span></div>
 </div>
 <p class="kicker">口语标记</p>
-<div class="chips">{chips(diag["口语标记"])}</div>
+<div class="chips">{chips(diag["informal"])}</div>
 <p class="kicker">书面 / 学术标记</p>
-<div class="chips">{chips(diag["书面标记"] + diag["学术标记"])}</div>
+<div class="chips">{chips(diag["formal"] + diag["academic"])}</div>
 <div class="desk">
   <section class="sheet">
     <p class="tag">原稿</p>
-    <p class="copy">{html.escape(result["原文"])}</p>
+    <p class="copy">{html.escape(result["source"])}</p>
   </section>
   <section class="sheet ink">
-    <p class="tag">改稿 · {html.escape(target)}</p>
-    <p class="copy">{html.escape(result["改写"])}</p>
+    <p class="tag">改稿 · {html.escape(target_label)}</p>
+    <p class="copy">{html.escape(result["rewritten"])}</p>
   </section>
 </div>
-<p class="note">句长 {read["平均句长"]} 字 · 词数 {read["词数"]} · 词汇多样性 {read["词汇多样性"]} · 虚词比例 {read["虚词比例"]}</p>
+<p class="note">Flesch {read["flesch"]} · 词数 {read["words"]} · 词汇多样性 {read["ttr"]} · 功能词比例 {read["function_ratio"]}</p>
 """,
         unsafe_allow_html=True,
     )
 
     st.markdown('<p class="kicker">替换</p>', unsafe_allow_html=True)
-    if result["替换"]:
+    if result["changes"]:
         rows = []
-        for src, dst in result["替换"]:
+        for src, dst in result["changes"]:
             rows.append(
                 "<div class='swap'>"
                 f"<span>{html.escape(src)}</span><i>→</i><span>{html.escape(str(dst))}</span>"
