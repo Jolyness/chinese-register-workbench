@@ -56,6 +56,26 @@ st.markdown(
   div[data-testid="stRadio"] { margin-top: 0.2rem; }
   div[data-testid="stRadio"] label,
   div[data-testid="stRadio"] p { color: #f4efe6 !important; }
+  /* 折叠标题默认是近白底。悬停时 Streamlit 会改成半透明，鼠标离开又回到白底。 */
+  div[data-testid="stExpander"] details {
+    background-color: #1c1814 !important;
+    border-color: rgba(244, 239, 230, 0.22) !important;
+  }
+  div[data-testid="stExpander"] summary,
+  div[data-testid="stExpander"] summary:hover,
+  div[data-testid="stExpander"] summary:focus,
+  div[data-testid="stExpander"] summary:focus-visible,
+  div[data-testid="stExpander"] summary:active {
+    background-color: #1c1814 !important;
+    color: #f4efe6 !important;
+  }
+  div[data-testid="stExpander"] summary:hover {
+    background-color: #2a241e !important;
+  }
+  div[data-testid="stExpander"] summary p,
+  div[data-testid="stExpander"] summary span {
+    color: #f4efe6 !important;
+  }
   textarea {
     background: #f6f0e4 !important;
     color: #241c14 !important;
